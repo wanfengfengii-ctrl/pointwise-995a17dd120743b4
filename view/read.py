@@ -3,6 +3,7 @@ from dataclasses import dataclass
 from capture.chunks import ChunkUnavailable, join_frame_chunks, read_frame_chunk
 from lesson.session import BusinessError
 from view.receipts import ComparisonReceipt, find_comparison
+from view.switch import is_switch_result, switch_images
 
 
 @dataclass(frozen=True)
@@ -34,6 +35,11 @@ def read_comparison(db, stations, exchange, comparison_id, chunk_size=4096):
     if receipt.status == 'ended':
         return ComparisonImages(receipt)
     request = receipt.request
+    if is_switch_result(db, request.attempt):
+        images = switch_images(db, request)
+        if images is None:
+            raise BusinessError(503, 'unavailable', '暂无法核回目标对照的完整双幅')
+        return ComparisonImages(receipt, images)
     try:
         images = tuple(join_frame_chunks(frame, _frame_chunks(stations[frame.station], exchange, frame,
                                                               request.attempt, chunk_size))

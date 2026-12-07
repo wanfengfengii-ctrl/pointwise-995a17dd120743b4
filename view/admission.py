@@ -4,6 +4,7 @@ from trigger.status import get_shot_status
 from view.receipts import (attach_frames, bind_request, find_open_comparison, find_preparing,
                            find_request, list_lesson_comparisons, save_resolution)
 from view.recovery import reconcile_preparation, reconcile_release
+from view.switch import find_active_switch
 
 
 def _check_open_conflict(db, lesson):
@@ -26,6 +27,9 @@ def request_comparison(db, stations, exchange, lesson, trigger, request_id):
     if shot is None:
         raise BusinessError(404, 'unknown_shot', '未登记该触发')
     if receipt is None:
+        switch = find_active_switch(db, lesson.lesson)
+        if switch is not None and switch.request_id == request_id:
+            raise BusinessError(409, 'request_conflict', '请求号已由本课换看登记')
         with db:
             receipt = bind_request(db, lesson.lesson, trigger, request_id)
     return advance_pending_comparison(db, stations, exchange, receipt, shot)

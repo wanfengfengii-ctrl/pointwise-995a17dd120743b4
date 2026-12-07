@@ -22,6 +22,7 @@ from view.admission import request_comparison
 from view.close import close_comparison
 from view.read import read_comparison
 from view.receipts import initialize_comparisons
+from view.switch import find_active_switch, initialize_switches, request_switch, secure_switch_frames
 
 STATIONS = {'north': '北镜站', 'south': '南镜站'}
 
@@ -61,7 +62,15 @@ class Desk:
         lesson = self.lesson(body['lesson'])
         shot = register_shot(self.db, lesson, body['trigger'], body['samples'])
         if lesson.status == 'active':
+            switch = find_active_switch(self.db, lesson.lesson)
+            if switch is not None and switch.status == 'preparing' and shot.trigger == switch.trigger:
+                # 换看准备未齐：目标触发只登记，两镜均不产生首拍。
+                return get_shot_status(self.db, shot.lesson, shot.trigger).public()
+            if switch is not None:
+                secure_switch_frames(self.db, self.stations, lesson, switch)
             dispatch_shot(self.db, self.stations, self.exchange, lesson, shot)
+            if switch is not None:
+                secure_switch_frames(self.db, self.stations, lesson, switch)
         return get_shot_status(self.db, shot.lesson, shot.trigger).public()
 
     def proof(self, query):
@@ -104,6 +113,11 @@ class Desk:
                 self.reconcile_shot(lesson, trigger)
                 result = request_comparison(self.db, self.stations, self.exchange, lesson, trigger, body['request_id'])
                 return {'pending': 202, 'missing': 410}.get(result.status, 200), result.public()
+            if len(segments) == 4 and segments[:2] == ['', 'comparisons'] and segments[3] == 'switch':
+                _expect_keys(body, 'request_id', 'trigger')
+                result = request_switch(self.db, self.stations, self.exchange,
+                                        identifier(segments[2]), body['request_id'], body['trigger'])
+                return (202 if result['status'] == 'pending' else 200), result
             if len(segments) == 4 and segments[:2] == ['', 'comparisons'] and segments[3] == 'close':
                 _expect_keys(body)
                 result = close_comparison(self.db, self.stations, self.exchange, identifier(segments[2]))
@@ -131,7 +145,8 @@ def initialize_desk(root, exchange=None, chunk_size=4096):
     try:
         db = connect(root / 'desk.sqlite3')
         for initialize in (initialize_lessons, initialize_rounds, initialize_shot_requests,
-                           initialize_shot_receipts, initialize_proofs, initialize_comparisons, initialize_handovers):
+                           initialize_shot_receipts, initialize_proofs, initialize_comparisons, initialize_handovers,
+                           initialize_switches):
             initialize(db)
         stations = {}
         for station, name in STATIONS.items():

@@ -1,6 +1,7 @@
 from lesson.session import BusinessError
 from view.receipts import find_comparison, find_open_comparison, list_lesson_comparisons, save_resolution
 from view.recovery import reconcile_release
+from view.switch import terminate_active_switch
 
 
 def close_comparison(db, stations, exchange, comparison_id):
@@ -10,6 +11,7 @@ def close_comparison(db, stations, exchange, comparison_id):
     if receipt.status == 'open':
         with db:
             receipt = save_resolution(db, receipt, 'ended')
+            terminate_active_switch(db, receipt.request.attempt)
     reconcile_release(db, stations, exchange, receipt)
     return receipt
 
